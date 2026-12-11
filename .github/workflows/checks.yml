@@ -1,0 +1,59 @@
+name: repo-checks
+
+on:
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Block generated Unity folders
+        run: |
+          bad=$(git ls-files | grep -E '^(Library|Temp|Logs|obj|Build|Builds|UserSettings)/' || true)
+          if [ -n "$bad" ]; then
+            echo "Generated folders are committed:"; echo "$bad" | head -20; exit 1
+          fi
+
+      - name: Every asset has a .meta
+        run: |
+          missing=0
+          while IFS= read -r -d '' f; do
+            case "$f" in *.meta) continue;; esac
+            # Skip anything Unity ignores: a path segment ending in '~' (e.g. Samples~/) or starting with '.'
+            skip=0
+            IFS='/' read -ra segs <<< "$f"
+            for s in "${segs[@]}"; do
+              case "$s" in *~|.*) skip=1; break;; esac
+            done
+            [ "$skip" -eq 1 ] && continue
+            if ! git ls-files --error-unmatch "$f.meta" >/dev/null 2>&1; then
+              echo "Missing .meta for: $f"; missing=1
+            fi
+          done < <(git ls-files -z 'Assets/*')
+          exit $missing
+
+      - name: Every .meta has an asset
+        run: |
+          orphan=0
+          while IFS= read -r -d '' m; do
+            a="${m%.meta}"
+            if [ ! -e "$a" ]; then echo "Orphan .meta: $m"; orphan=1; fi
+          done < <(git ls-files -z 'Assets/*.meta')
+          exit $orphan
+
+      - name: Fail if an LFS pointer is committed but not LFS-tracked
+        run: |
+          bad=0
+          while IFS= read -r f; do
+            if ! git check-attr filter -- "$f" | grep -q ': filter: lfs$'; then
+              echo "LFS pointer committed but not LFS-tracked (missing from .gitattributes): $f"; bad=1
+            fi
+          done < <(git grep -l "version https://git-lfs.github.com/spec/v1" HEAD -- Assets || true)
+          exit $bad
