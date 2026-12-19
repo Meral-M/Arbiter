@@ -24,6 +24,11 @@ public class PlayerAttack : MonoBehaviour
     [SerializeField] private float originHeight = 1f;
     [SerializeField] private LayerMask targetLayers;
 
+    [Header("Movement")]
+    [Tooltip("Walking speed multiplier right after a swing. 1 = no slow.")]
+    [SerializeField] private float attackMoveMultiplier = 0.5f;
+    [SerializeField] private float attackSlowDuration = 0.25f;
+
     [Header("Feedback")]
     [SerializeField] private ArbiterCamera arbiterCamera;
     [SerializeField] private float hitShakeForce = 0.1f;
@@ -53,6 +58,7 @@ public class PlayerAttack : MonoBehaviour
     private void Swing()
     {
         cooldownTimer = cooldown;
+        controller.ApplyMoveSlow(attackMoveMultiplier, attackSlowDuration);
         OnAttackStarted?.Invoke();
         hitThisSwing.Clear();
 

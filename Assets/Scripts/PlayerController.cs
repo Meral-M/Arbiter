@@ -20,6 +20,8 @@ public class PlayerController : MonoBehaviour
     [Header("Movement")]
     [SerializeField] private float moveSpeed = 6f;
     [SerializeField] private float acceleration = 50f;   // how fast we reach target speed
+    [Tooltip("How fast we slow down. Set equal to Acceleration for the original feel.")]
+    [SerializeField] private float deceleration = 50f;
     [SerializeField] private float turnSpeed = 18f;      // facing smoothing
     [SerializeField] private float gravity = -25f;
 
@@ -28,6 +30,8 @@ public class PlayerController : MonoBehaviour
     [SerializeField] private float rollDuration = 0.35f;
     [SerializeField] private float rollCooldown = 0.6f;
     [SerializeField] private bool invulnerableWhileRolling = true;
+    [Tooltip("How early a roll press still counts once the roll becomes available. 0 = must press on the exact frame.")]
+    [SerializeField] private float rollBufferTime = 0.15f;
 
     [Header("References")]
     [SerializeField] private Camera cam;
@@ -51,6 +55,10 @@ public class PlayerController : MonoBehaviour
     private float cooldownTimer;
     private Vector3 rollDir;
 
+    private float lastRollPressTime = -999f;   // timestamp of the last roll press (for the input buffer)
+    private float moveSlowTimer;
+    private float moveSlowMultiplier = 1f;
+
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
@@ -62,10 +70,15 @@ public class PlayerController : MonoBehaviour
         Vector2 input = ReadMoveInput();
         Vector3 moveDir = CameraRelative(input);
 
+        if (RollPressed()) lastRollPressTime = Time.time;
         if (cooldownTimer > 0f) cooldownTimer -= Time.deltaTime;
+        if (moveSlowTimer > 0f) moveSlowTimer -= Time.deltaTime;
 
-        if (!isRolling && cooldownTimer <= 0f && RollPressed())
+        if (!isRolling && cooldownTimer <= 0f && (Time.time - lastRollPressTime) <= rollBufferTime)
+        {
             StartRoll(moveDir);
+            lastRollPressTime = -999f;   // one press gives one roll
+        }
 
         if (isRolling) UpdateRoll();
         else UpdateWalk(moveDir);
@@ -80,8 +93,10 @@ public class PlayerController : MonoBehaviour
 
     private void UpdateWalk(Vector3 moveDir)
     {
-        Vector3 targetVel = moveDir * moveSpeed;
-        horizontalVelocity = Vector3.MoveTowards(horizontalVelocity, targetVel, acceleration * Time.deltaTime);
+        float speed = moveSpeed * (moveSlowTimer > 0f ? moveSlowMultiplier : 1f);
+        Vector3 targetVel = moveDir * speed;
+        float rate = targetVel.sqrMagnitude < horizontalVelocity.sqrMagnitude ? deceleration : acceleration;
+        horizontalVelocity = Vector3.MoveTowards(horizontalVelocity, targetVel, rate * Time.deltaTime);
 
         if (moveDir.sqrMagnitude > 0.001f)
         {
@@ -98,8 +113,18 @@ public class PlayerController : MonoBehaviour
         rollDir = moveDir.sqrMagnitude > 0.001f ? moveDir : lastMoveDir;
         isRolling = true;
         rollTimer = rollDuration;
+        moveSlowTimer = 0f;          // rolling cancels an attack movement slow
+        moveSlowMultiplier = 1f;
         FaceDirection(rollDir, instant: true);
         OnRollStarted?.Invoke();
+    }
+
+    /// <summary>Scales walking speed (not the roll) for a short time, e.g. right after an attack swing.</summary>
+    public void ApplyMoveSlow(float multiplier, float duration)
+    {
+        if (duration <= 0f) return;
+        moveSlowMultiplier = multiplier;
+        moveSlowTimer = duration;
     }
 
     private void UpdateRoll()
