@@ -31,8 +31,15 @@ public class DetectionSensor : MonoBehaviour
     [SerializeField] float decayPerSecond = 0.4f;
     [SerializeField, Range(0f, 1f)] float lostThreshold = 0.25f;
 
+    [Header("Distance scaling")]
+    [Tooltip("Awareness gain multiplier at or inside the proximity radius. 1 = no scaling.")]
+    [SerializeField] float nearGainMultiplier = 2f;
+    [Tooltip("Awareness gain multiplier at the view distance. 1 = no scaling.")]
+    [SerializeField] float farGainMultiplier = 0.6f;
+
     public float Awareness { get; private set; }            // 0..1
     public float Visibility { get; private set; }           // 0..1, from last scan
+    public float DistanceGainFactor => distanceFactor;      // 1 = old behaviour
     public bool CanSeeTarget => Visibility > 0f;
     public bool IsAlerted { get; private set; }
     public Vector3 LastKnownPosition { get; private set; }
@@ -42,6 +49,7 @@ public class DetectionSensor : MonoBehaviour
     public event Action OnLostTarget;
 
     float scanTimer;
+    float distanceFactor = 1f;   // awareness gain multiplier for the last scanned distance
     Vector3[] rayEnds;
     byte[] rayState;   // 0 = nothing hit, 1 = blocked, 2 = hit player
 
@@ -110,7 +118,7 @@ public class DetectionSensor : MonoBehaviour
 
     void UpdateAwareness(float dt)
     {
-        if (Visibility > 0f) Awareness += Visibility * gainPerSecond * dt;
+        if (Visibility > 0f) Awareness += Visibility * gainPerSecond * distanceFactor * dt;
         else Awareness -= decayPerSecond * dt;
         Awareness = Mathf.Clamp01(Awareness);
 
@@ -167,6 +175,8 @@ public class DetectionSensor : MonoBehaviour
         Vector3 aim = new Vector3(target.position.x, eye.y, target.position.z);
         Vector3 to = aim - eye;
         float dist = to.magnitude;
+        float factorT = Mathf.InverseLerp(proximityRadius, viewDistance, dist);
+        distanceFactor = Mathf.Lerp(nearGainMultiplier, farGainMultiplier, factorT);
         if (dist > 0.01f && dist <= Mathf.Max(viewDistance, proximityRadius)
             && Physics.Raycast(eye, to / dist, out RaycastHit direct, dist + 0.1f, mask, QueryTriggerInteraction.Ignore)
             && IsTarget(direct.collider))
