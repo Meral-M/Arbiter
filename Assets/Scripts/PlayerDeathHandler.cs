@@ -2,15 +2,14 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Arbiter - placeholder death handling: freeze the player, wait, restart the scene.
-/// The scene must be in File > Build Profiles (Add Open Scenes) or LoadScene will error.
+/// Arbiter - freezes the player on death and reloads the scene when Replay is requested.
+/// The active scene must be enabled in the build profile.
 /// </summary>
 [RequireComponent(typeof(Health))]
 public class PlayerDeathHandler : MonoBehaviour
 {
-    [SerializeField] private float restartDelay = 2f;
-
     private Health health;
+    private bool replayRequested;
 
     private void Awake() => health = GetComponent<Health>();
     private void OnEnable() => health.OnDied += HandleDied;
@@ -22,12 +21,21 @@ public class PlayerDeathHandler : MonoBehaviour
         var attack = GetComponent<PlayerAttack>();
         if (move != null) move.enabled = false;
         if (attack != null) attack.enabled = false;
-
-        Invoke(nameof(Restart), restartDelay);
     }
 
-    private void Restart()
+    public bool TryReplay()
     {
-        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        if (!isActiveAndEnabled || !health.IsDead || replayRequested) return false;
+
+        int buildIndex = SceneManager.GetActiveScene().buildIndex;
+        if (buildIndex < 0 || buildIndex >= SceneManager.sceneCountInBuildSettings)
+        {
+            Debug.LogWarning($"{name}: Replay needs the active scene enabled in the build profile.", this);
+            return false;
+        }
+
+        replayRequested = true;
+        SceneManager.LoadScene(buildIndex);
+        return true;
     }
 }
