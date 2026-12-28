@@ -2,9 +2,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Arbiter - minimal player HUD: health bar, white damage trail and red hit flash.
-/// Drives Fill and Trail widths via anchorMax.x. No text or numbers.
-/// Put this on the HUD object and assign Fill, Trail and Flash.
+/// Arbiter - player health bar, percentage, white damage trail and red hit flash.
+/// Put this on the HUD object and assign Fill, Trail, Flash and the optional percentage label.
 /// </summary>
 public class PlayerHUD : MonoBehaviour
 {
@@ -13,6 +12,7 @@ public class PlayerHUD : MonoBehaviour
     [SerializeField] private RectTransform fill;
     [SerializeField] private RectTransform trail;
     [SerializeField] private Image flash;
+    [SerializeField] private Text percentageLabel;
 
     [Header("Damage trail")]
     [SerializeField] private float trailDelay = 0.4f;
@@ -26,6 +26,8 @@ public class PlayerHUD : MonoBehaviour
     private float trailAmount;
     private float trailHoldTimer;
     private float flashValue;
+    private bool started;
+    private int displayedPercentage = -1;
 
     private void Awake()
     {
@@ -54,6 +56,8 @@ public class PlayerHUD : MonoBehaviour
         if (health == null) return;
         health.OnHealthChanged += HandleHealthChanged;
         health.OnDamaged += HandleDamaged;
+
+        if (started) SyncHealthVisuals();
     }
 
     private void OnDisable()
@@ -67,17 +71,23 @@ public class PlayerHUD : MonoBehaviour
     {
         if (health == null || fill == null || trail == null || flash == null) return;
 
+        started = true;
+        SyncHealthVisuals();
+    }
+
+    private void SyncHealthVisuals()
+    {
         fillAmount = trailAmount = Fraction(health.Current, health.Max);
         trailHoldTimer = 0f;
         flashValue = 0f;
         ApplyVisuals();
+        UpdatePercentage();
     }
 
     private void HandleHealthChanged(float current, float max)
     {
-        if (max <= 0f) return;
-
-        fillAmount = Mathf.Clamp01(current / max);
+        fillAmount = Fraction(current, max);
+        UpdatePercentage();
         if (fillAmount > trailAmount)
         {
             trailAmount = fillAmount;
@@ -87,6 +97,22 @@ public class PlayerHUD : MonoBehaviour
         {
             trailHoldTimer = trailDelay;
         }
+    }
+
+    private void UpdatePercentage()
+    {
+        if (percentageLabel == null) return;
+
+        int percentage = Mathf.RoundToInt(fillAmount * 100f);
+        if (fillAmount > 0f && fillAmount < 1f)
+        {
+            percentage = Mathf.Clamp(percentage, 1, 99);
+        }
+
+        if (percentage == displayedPercentage) return;
+
+        displayedPercentage = percentage;
+        percentageLabel.text = $"{percentage}%";
     }
 
     private void HandleDamaged(float amount, Vector3 sourcePosition)
@@ -127,6 +153,6 @@ public class PlayerHUD : MonoBehaviour
 
     private static float Fraction(float current, float max)
     {
-        return max > 0f ? Mathf.Clamp01(current / max) : 0f;
+        return max > 0f && !float.IsInfinity(max) ? Mathf.Clamp01(current / max) : 0f;
     }
 }
